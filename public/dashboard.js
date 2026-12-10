@@ -619,7 +619,7 @@
                 '</div>' +
                 '<div class="flex gap-1.5">' +
                 viewBtn +
-                '<button type="button" onclick="deleteEmployeeDoc('\'' + esc(d.id) + '\'')" class="px-2 py-1 bg-rose-100 text-rose-700 rounded-lg font-semibold">Borrar</button>' +
+                '<button type="button" onclick="deleteEmployeeDoc(\'' + esc(d.id) + '\')" class="px-2 py-1 bg-rose-100 text-rose-700 rounded-lg font-semibold">Borrar</button>' +
                 '</div>' +
                 '</div>'
               );
