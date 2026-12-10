@@ -400,16 +400,16 @@ const headers = ['Codigo', 'Trabajador', 'Centro', 'Tipo', 'Fecha_Hora_Oficial',
 const rows = logs.map((l) => {
 const tipo = l.eventType === 'clock_in' ? 'ENTRADA' : 'SALIDA';
 const fecha = DateTime.fromJSDate(l.serverTimestamp).setZone('Europe/Madrid').toFormat('dd/MM/yyyy HH:mm:ss');
-const auditText = l.audits.map((a) => ${a.modifiedByEmail}: ${a.reason}).join(' | ');
+const auditText = l.audits.map((a) => `${a.modifiedByEmail}: ${a.reason}`).join(' | ');
 return [
 l.user.employeeCode,
-"${l.user.fullName}",
-"${l.location.name}",
+`"${l.user.fullName}"`,
+`"${l.location.name}"`,
 tipo,
 fecha,
 l.isUnscheduled ? 'SI' : 'NO',
 l.isManualCorrection ? 'SI' : 'NO',
-"${auditText}",
+`"${auditText}"`,
 ].join(';');
 });
 const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
@@ -421,5 +421,5 @@ res.send(csvContent);
 app.use('/api/hr', authenticateJWT, hrRouter);
 const PORT = Number(process.env.PORT) || 3000;
 initSeed().then(() => {
-app.listen(PORT, () => console.log(Servidor de Control Horario activo en puerto ${PORT}));
+app.listen(PORT, () => console.log(`Servidor de Control Horario activo en puerto ${PORT}`));
 });
