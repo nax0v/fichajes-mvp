@@ -28,7 +28,7 @@ model User {
   fullName               String
   email                  String             @unique
   passwordHash           String
-  role                   String             @default("employee") // 'employee' | 'manager' | 'admin'
+  role                   String             @default("employee")
   defaultLocationId      String?
   vacationDaysBalance    Float              @default(22.0)
   hourBankBalanceMinutes Int                @default(0)
@@ -44,7 +44,7 @@ model User {
 
 model Holiday {
   id          String   @id @default(uuid())
-  holidayDate String   @unique // YYYY-MM-DD
+  holidayDate String   @unique
   name        String
 }
 
@@ -52,8 +52,8 @@ model Shift {
   id          String   @id @default(uuid())
   userId      String
   locationId  String
-  dateStr     String   // YYYY-MM-DD
-  plannedMins Int      // ej. 480 (8h)
+  dateStr     String
+  plannedMins Int
   user        User     @relation(fields: [userId], references: [id])
   location    Location @relation(fields: [locationId], references: [id])
 
@@ -64,7 +64,7 @@ model TimeLog {
   id                 String         @id @default(uuid())
   userId             String
   locationId         String
-  eventType          String         // 'clock_in' | 'clock_out'
+  eventType          String
   serverTimestamp    DateTime       @default(now())
   isUnscheduled      Boolean        @default(false)
   isManualCorrection Boolean        @default(false)
@@ -87,7 +87,7 @@ model TimeLogAudit {
 model DailyWorkSummary {
   id                  String @id @default(uuid())
   userId              String
-  workDate            String // YYYY-MM-DD
+  workDate            String
   plannedMinutes      Int
   workedMinutes       Int
   nightMinutes        Int
@@ -101,10 +101,10 @@ model DailyWorkSummary {
 model LeaveRequest {
   id        String @id @default(uuid())
   userId    String
-  type      String // 'vacation' | 'personal' | 'sick_leave'
+  type      String
   startDate String
   endDate   String
   daysCount Float  @default(1.0)
-  status    String @default("pending") // 'pending' | 'approved' | 'rejected'
+  status    String @default("pending")
   user      User   @relation(fields: [userId], references: [id])
 }

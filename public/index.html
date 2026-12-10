@@ -53,6 +53,7 @@
     <!-- Navegación por pestañas -->
     <div class="flex gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
       <button onclick="switchTab('tabClock')" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold bg-slate-900 text-white" data-target="tabClock">Fichaje y Mis Turnos</button>
+      <button onclick="switchTab('tabMyHistory')" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold bg-white text-slate-600" data-target="tabMyHistory">Mis Fichajes</button>
       <button onclick="switchTab('tabLeaves')" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold bg-white text-slate-600" data-target="tabLeaves">Vacaciones</button>
       <button id="navAdmin" onclick="switchTab('tabAdmin')" class="hidden tab-btn px-4 py-2 rounded-xl text-sm font-semibold bg-white text-slate-600" data-target="tabAdmin">Gestión Plantilla y Turnos</button>
       <button id="navAudit" onclick="switchTab('tabAudit')" class="hidden tab-btn px-4 py-2 rounded-xl text-sm font-semibold bg-white text-slate-600" data-target="tabAudit">Auditoría y Cómputos</button>
@@ -87,7 +88,16 @@
       </div>
     </div>
 
-    <!-- PESTAÑA 2: VACACIONES -->
+    <!-- PESTAÑA 2: MIS FICHAJES (SOLO LECTURA PARA EMPLEADOS) -->
+    <div id="tabMyHistory" class="tab-panel hidden bg-white p-6 rounded-2xl border space-y-3">
+      <div class="flex justify-between items-center">
+        <h3 class="font-bold text-sm uppercase text-slate-600">Historial de Mis Turnos Fichados</h3>
+        <span class="text-xs text-slate-400">Registro oficial de jornada (solo consulta)</span>
+      </div>
+      <div id="myLogsReadOnlyList" class="space-y-2 text-xs"></div>
+    </div>
+
+    <!-- PESTAÑA 3: VACACIONES -->
     <div id="tabLeaves" class="tab-panel hidden grid md:grid-cols-2 gap-6">
       <form onsubmit="submitLeave(event)" class="bg-white p-6 rounded-2xl border space-y-4">
         <h3 class="font-bold text-base">Solicitar Ausencia / Vacaciones</h3>
@@ -122,10 +132,9 @@
       </div>
     </div>
 
-    <!-- PESTAÑA 3: GESTIÓN DE PLANTILLA, CENTROS, FESTIVOS Y TURNOS (ADMIN/MANAGER) -->
+    <!-- PESTAÑA 4: GESTIÓN DE PLANTILLA, CENTROS, FESTIVOS Y TURNOS (ENCARGADO/ADMINISTRADOR) -->
     <div id="tabAdmin" class="tab-panel hidden space-y-6">
       <div class="grid md:grid-cols-2 gap-6">
-        <!-- Asignar Turno Móvil -->
         <form onsubmit="assignShift(event)" class="bg-white p-5 rounded-2xl border space-y-3">
           <h3 class="font-bold text-sm uppercase text-slate-600">Asignar Turno Móvil</h3>
           <select id="shiftUserSelect" class="w-full p-2.5 bg-slate-50 border rounded-xl text-sm"></select>
@@ -137,7 +146,6 @@
           <button type="submit" class="w-full py-2.5 bg-sky-600 text-white font-semibold rounded-xl text-sm">Guardar Turno</button>
         </form>
 
-        <!-- Alta de Empleado (Solo Admin) -->
         <form id="formNewUser" onsubmit="createUser(event)" class="hidden bg-white p-5 rounded-2xl border space-y-3">
           <h3 class="font-bold text-sm uppercase text-slate-600">Alta de Nuevo Trabajador</h3>
           <div class="grid grid-cols-2 gap-2">
@@ -160,7 +168,6 @@
         </form>
       </div>
 
-      <!-- Centros y Festivos (Solo Admin) -->
       <div id="adminExtraBoxes" class="hidden grid md:grid-cols-2 gap-6">
         <form onsubmit="createLocation(event)" class="bg-white p-5 rounded-2xl border flex gap-2">
           <input id="newLocName" placeholder="Nuevo centro de trabajo..." required class="flex-1 p-2.5 bg-slate-50 border rounded-xl text-sm" />
@@ -175,14 +182,14 @@
       </div>
     </div>
 
-    <!-- PESTAÑA 4: AUDITORÍA Y CÓMPUTOS -->
+    <!-- PESTAÑA 5: AUDITORÍA Y CÓMPUTOS (SOLO ENCARGADO Y ADMINISTRADOR) -->
     <div id="tabAudit" class="tab-panel hidden grid md:grid-cols-2 gap-6">
       <div class="bg-white p-5 rounded-2xl border space-y-3">
         <h3 class="font-bold text-sm uppercase text-slate-600">Cómputo Diario (Nocturnidad, Festivos y Bolsa)</h3>
         <div id="auditSummaries" class="space-y-2 text-xs"></div>
       </div>
       <div class="bg-white p-5 rounded-2xl border space-y-3">
-        <h3 class="font-bold text-sm uppercase text-slate-600">Registro Inmutable de Fichajes</h3>
+        <h3 class="font-bold text-sm uppercase text-slate-600">Registro Inmutable de Fichajes (Auditoría)</h3>
         <div id="auditLogs" class="space-y-2 text-xs"></div>
       </div>
     </div>
@@ -191,6 +198,28 @@
   <script>
     let token = localStorage.getItem('prod_jwt');
     let role = localStorage.getItem('prod_role');
+
+    const ROLE_LABELS = {
+      employee: 'Empleado',
+      manager: 'Encargado',
+      admin: 'Administrador'
+    };
+
+    const LEAVE_LABELS = {
+      vacation: 'Vacaciones',
+      personal: 'Asuntos propios / Bolsa',
+      sick_leave: 'Baja médica'
+    };
+
+    const STATUS_LABELS = {
+      pending: 'Pendiente',
+      approved: 'Aprobada',
+      rejected: 'Rechazada'
+    };
+
+    function translateRole(r) {
+      return ROLE_LABELS[r] || r;
+    }
 
     function fmtMins(m) {
       const sign = m < 0 ? '-' : '+';
@@ -271,12 +300,11 @@
       const res = await api('/api/state');
       const data = await res.json();
 
-      document.getElementById('roleTag').innerText = `ROL: ${data.user.role}`;
+      document.getElementById('roleTag').innerText = `ROL: ${translateRole(data.user.role)}`;
       document.getElementById('userNameTitle').innerText = data.user.fullName;
       document.getElementById('myHourBank').innerText = fmtMins(data.user.hourBankBalanceMinutes);
       document.getElementById('myVacations').innerText = `${data.user.vacationDaysBalance} días`;
 
-      // Selectores de ubicación
       ['clockLocationSelect', 'shiftLocSelect', 'newEmpLoc'].forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
@@ -287,15 +315,13 @@
         else if (data.user.defaultLocationId) el.value = data.user.defaultLocationId;
       });
 
-      // Selector de empleados para turnos
       const empSel = document.getElementById('shiftUserSelect');
       if (empSel && data.employees.length) {
         empSel.innerHTML = '';
-        data.employees.forEach(e => empSel.add(new Option(`${e.employeeCode} - ${e.fullName}`, e.id)));
+        data.employees.forEach(e => empSel.add(new Option(`${e.employeeCode} - ${e.fullName} (${translateRole(e.role)})`, e.id)));
       }
 
-      // Estado botón fichaje
-      const myLogs = data.logs.filter(l => l.userId === data.user.id);
+      const myLogs = data.myLogs || [];
       const isClockedIn = myLogs[0]?.eventType === 'clock_in';
       document.getElementById('clockLocationSelect').disabled = isClockedIn;
       document.getElementById('clockActionContainer').innerHTML = isClockedIn
@@ -307,39 +333,54 @@
         ? '<p class="text-slate-500 text-xs">No tienes turnos asignados próximamente.</p>'
         : data.myUpcomingShifts.map(s => `<div class="p-3 bg-slate-50 rounded-xl border flex justify-between"><span><strong>${s.dateStr}</strong> — ${s.location.name}</span><span>${Math.round(s.plannedMins/60)}h</span></div>`).join('');
 
+      // Mis Fichajes (SOLO LECTURA - Sin botón ni opción de corregir)
+      document.getElementById('myLogsReadOnlyList').innerHTML = myLogs.length === 0
+        ? '<p class="text-slate-500">Aún no has registrado fichajes.</p>'
+        : myLogs.map(l => `
+            <div class="p-3 rounded-xl border bg-slate-50 flex justify-between items-center">
+              <div>
+                <span class="font-bold">${l.eventType === 'clock_in' ? '🟢 ENTRADA' : '🔴 SALIDA'}</span> — ${l.location.name}
+                ${l.isManualCorrection ? '<span class="ml-2 text-[11px] text-sky-700 font-medium">(Corregido por responsable)</span>' : ''}
+              </div>
+              <span class="font-semibold text-slate-700">${new Date(l.serverTimestamp).toLocaleString('es-ES', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'})}</span>
+            </div>
+          `).join('');
+
       // Vacaciones
       document.getElementById('leavesList').innerHTML = data.leaves.map(lv => `
         <div class="p-3 bg-slate-50 rounded-xl border flex justify-between items-center">
           <div>
-            <p class="font-semibold text-xs">${lv.user.fullName} (${lv.type})</p>
-            <p class="text-xs text-slate-500">${lv.startDate} → ${lv.endDate} (${lv.daysCount}d) — <strong>${lv.status}</strong></p>
+            <p class="font-semibold text-xs">${lv.user.fullName} (${LEAVE_LABELS[lv.type] || lv.type})</p>
+            <p class="text-xs text-slate-500">${lv.startDate} → ${lv.endDate} (${lv.daysCount}d) — <strong>${STATUS_LABELS[lv.status] || lv.status}</strong></p>
           </div>
           ${(role !== 'employee' && lv.status === 'pending') ? `
             <div class="flex gap-1">
-              <button onclick="decideLeave('${lv.id}','approved')" class="px-2 py-1 bg-emerald-600 text-white rounded text-xs">OK</button>
-              <button onclick="decideLeave('${lv.id}','rejected')" class="px-2 py-1 bg-rose-600 text-white rounded text-xs">No</button>
+              <button onclick="decideLeave('${lv.id}','approved')" class="px-2 py-1 bg-emerald-600 text-white rounded text-xs">Aprobar</button>
+              <button onclick="decideLeave('${lv.id}','rejected')" class="px-2 py-1 bg-rose-600 text-white rounded text-xs">Denegar</button>
             </div>` : ''}
         </div>
       `).join('');
 
-      // Auditoría y resúmenes
-      document.getElementById('auditSummaries').innerHTML = data.summaries.map(s => `
-        <div class="p-2.5 bg-slate-50 rounded-xl border">
-          <strong>${s.user.fullName} (${s.workDate})</strong>: Trabajado ${s.workedMinutes}m | Nocturnas ${s.nightMinutes}m | Festivas ${s.holidayMinutes}m | Bolsa ${fmtMins(s.balanceDeltaMinutes)}
-        </div>
-      `).join('');
-
-      document.getElementById('auditLogs').innerHTML = data.logs.map(l => `
-        <div class="p-2.5 rounded-xl border ${l.isUnscheduled ? 'bg-amber-50 border-amber-300' : 'bg-slate-50'}">
-          <div class="flex justify-between font-semibold">
-            <span>${l.eventType === 'clock_in' ? '🟢 IN' : '🔴 OUT'} ${l.user.fullName} (${l.location.name})</span>
-            <span>${new Date(l.serverTimestamp).toLocaleString('es-ES', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}</span>
+      // Auditoría y resúmenes (Solo visible para Encargado y Administrador)
+      if (role !== 'employee') {
+        document.getElementById('auditSummaries').innerHTML = data.summaries.map(s => `
+          <div class="p-2.5 bg-slate-50 rounded-xl border">
+            <strong>${s.user.fullName} (${s.workDate})</strong>: Trabajado ${s.workedMinutes}m | Nocturnas ${s.nightMinutes}m | Festivas ${s.holidayMinutes}m | Bolsa ${fmtMins(s.balanceDeltaMinutes)}
           </div>
-          ${l.isUnscheduled ? '<p class="text-amber-800">⚠️ Fuera de turno/centro asignado</p>' : ''}
-          ${l.audits.map(a => `<p class="text-slate-500">✏️ Auditado por ${a.modifiedByEmail}: "${a.reason}"</p>`).join('')}
-          <button onclick="correctLog('${l.id}')" class="underline text-slate-700 mt-1">Corregir (Auditar)</button>
-        </div>
-      `).join('');
+        `).join('');
+
+        document.getElementById('auditLogs').innerHTML = data.logs.map(l => `
+          <div class="p-2.5 rounded-xl border ${l.isUnscheduled ? 'bg-amber-50 border-amber-300' : 'bg-slate-50'}">
+            <div class="flex justify-between font-semibold">
+              <span>${l.eventType === 'clock_in' ? '🟢 ENTRADA' : '🔴 SALIDA'} ${l.user.fullName} (${l.location.name})</span>
+              <span>${new Date(l.serverTimestamp).toLocaleString('es-ES', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}</span>
+            </div>
+            ${l.isUnscheduled ? '<p class="text-amber-800">⚠️ Fuera de turno/centro asignado</p>' : ''}
+            ${l.audits.map(a => `<p class="text-slate-500">✏️ Auditado por ${a.modifiedByEmail}: "${a.reason}"</p>`).join('')}
+            <button onclick="correctLog('${l.id}')" class="underline text-slate-700 mt-1">Corregir (Auditar)</button>
+          </div>
+        `).join('');
+      }
     }
 
     async function doClock(action) {

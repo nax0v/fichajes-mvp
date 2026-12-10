@@ -93,7 +93,6 @@ function calculateMetrics(
   };
 }
 
-// Arranque seguro: crea el primer Admin solo si no existen usuarios en la BD
 async function bootstrapProduction() {
   await prisma.companySettings.upsert({
     where: { id: 1 },
@@ -125,10 +124,8 @@ async function bootstrapProduction() {
   }
 }
 
-// Healthcheck para Render / Railway
 app.get('/health', (_req, res) => res.status(200).json({ status: 'ok', time: new Date().toISOString() }));
 
-// LOGIN
 app.post('/api/login', async (req, res) => {
   const { email, password } = req.body;
   if (!email || !password) return res.status(400).json({ error: 'Introduce email y contraseña.' });
@@ -150,24 +147,6 @@ app.post('/api/login', async (req, res) => {
   });
 });
 
-// CAMBIO DE CONTRASEÑA PROPIA
-app.post('/api/change-password', authenticateJWT, async (req, res) => {
-  const { currentPassword, newPassword } = req.body;
-  if (!newPassword || newPassword.length < 6) {
-    return res.status(400).json({ error: 'La nueva contraseña debe tener al menos 6 caracteres.' });
-  }
-  const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
-  if (!user || !(await bcrypt.compare(currentPassword, user.passwordHash))) {
-    return res.status(400).json({ error: 'La contraseña actual no es correcta.' });
-  }
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { passwordHash: await bcrypt.hash(newPassword, 12) },
-  });
-  res.json({ ok: true });
-});
-
-// ESTADO GLOBAL SEGÚN ROL
 app.get('/api/state', authenticateJWT, async (req, res) => {
   const currentUser = await prisma.user.findUnique({ where: { id: req.user!.id } });
   const locations = await prisma.location.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } });
@@ -175,19 +154,26 @@ app.get('/api/state', authenticateJWT, async (req, res) => {
 
   const isManagerOrAdmin = req.user!.role === 'manager' || req.user!.role === 'admin';
 
-  const logWhere =
-    req.user!.role === 'employee'
-      ? { userId: req.user!.id }
-      : req.user!.role === 'manager' && req.user!.defaultLocationId
-      ? { locationId: req.user!.defaultLocationId }
-      : {};
-
-  const logs = await prisma.timeLog.findMany({
-    where: logWhere,
-    include: { location: true, user: { select: { fullName: true, employeeCode: true } }, audits: true },
+  // Historial propio del empleado (solo consulta)
+  const myLogs = await prisma.timeLog.findMany({
+    where: { userId: req.user!.id },
+    include: { location: true },
     orderBy: { serverTimestamp: 'desc' },
-    take: 100,
+    take: 50,
   });
+
+  // Logs globales para auditoría (solo Encargado y Administrador)
+  const auditLogs = isManagerOrAdmin
+    ? await prisma.timeLog.findMany({
+        where:
+          req.user!.role === 'manager' && req.user!.defaultLocationId
+            ? { locationId: req.user!.defaultLocationId }
+            : {},
+        include: { location: true, user: { select: { fullName: true, employeeCode: true } }, audits: true },
+        orderBy: { serverTimestamp: 'desc' },
+        take: 100,
+      })
+    : [];
 
   const summaries = await prisma.dailyWorkSummary.findMany({
     where: req.user!.role === 'employee' ? { userId: req.user!.id } : {},
@@ -232,7 +218,8 @@ app.get('/api/state', authenticateJWT, async (req, res) => {
     user: currentUser,
     locations,
     holidays,
-    logs,
+    myLogs,
+    logs: auditLogs,
     summaries,
     leaves,
     myUpcomingShifts,
@@ -240,7 +227,6 @@ app.get('/api/state', authenticateJWT, async (req, res) => {
   });
 });
 
-// FICHAJE OFICIAL EN SERVIDOR (SIN GPS)
 app.post('/api/clock', authenticateJWT, async (req, res) => {
   const { locationId, action } = req.body;
   const userId = req.user!.id;
@@ -313,7 +299,6 @@ app.post('/api/clock', authenticateJWT, async (req, res) => {
   res.json({ ok: true, log, isUnscheduled });
 });
 
-// SOLICITUD DE VACACIONES / AUSENCIAS
 app.post('/api/leaves', authenticateJWT, async (req, res) => {
   const { type, startDate, endDate, daysCount } = req.body;
   const leave = await prisma.leaveRequest.create({
@@ -328,9 +313,6 @@ app.post('/api/leaves', authenticateJWT, async (req, res) => {
   res.json(leave);
 });
 
-// --- RUTAS DE GESTIÓN (MANAGER / ADMIN) ---
-
-// 1. Crear Ubicación / Centro
 app.post('/api/admin/locations', authenticateJWT, requireRole(['admin']), async (req, res) => {
   const { name } = req.body;
   if (!name) return res.status(400).json({ error: 'Nombre obligatorio.' });
@@ -338,7 +320,6 @@ app.post('/api/admin/locations', authenticateJWT, requireRole(['admin']), async 
   res.json(loc);
 });
 
-// 2. Dar de alta trabajador (individual o masivo)
 app.post('/api/admin/users', authenticateJWT, requireRole(['admin']), async (req, res) => {
   const { employeeCode, fullName, email, password, role, defaultLocationId, vacationDaysBalance } = req.body;
   try {
@@ -354,12 +335,11 @@ app.post('/api/admin/users', authenticateJWT, requireRole(['admin']), async (req
       },
     });
     res.json({ ok: true, id: user.id });
-  } catch (e: any) {
+  } catch {
     res.status(400).json({ error: 'El código de empleado o email ya existe.' });
   }
 });
 
-// 3. Asignar turno móvil
 app.post('/api/admin/shifts', authenticateJWT, requireRole(['manager', 'admin']), async (req, res) => {
   const { userId, locationId, dateStr, plannedMins } = req.body;
   const shift = await prisma.shift.upsert({
@@ -370,7 +350,6 @@ app.post('/api/admin/shifts', authenticateJWT, requireRole(['manager', 'admin'])
   res.json(shift);
 });
 
-// 4. Añadir día festivo
 app.post('/api/admin/holidays', authenticateJWT, requireRole(['admin']), async (req, res) => {
   const { holidayDate, name } = req.body;
   const holiday = await prisma.holiday.upsert({
@@ -381,7 +360,6 @@ app.post('/api/admin/holidays', authenticateJWT, requireRole(['admin']), async (
   res.json(holiday);
 });
 
-// 5. Aprobar / Rechazar vacaciones
 app.patch('/api/admin/leaves/:id', authenticateJWT, requireRole(['manager', 'admin']), async (req, res) => {
   const { status } = req.body;
   const leave = await prisma.leaveRequest.update({
@@ -397,7 +375,6 @@ app.patch('/api/admin/leaves/:id', authenticateJWT, requireRole(['manager', 'adm
   res.json(leave);
 });
 
-// 6. Corrección auditada de fichaje (con motivo obligatorio)
 app.post('/api/admin/correct', authenticateJWT, requireRole(['manager', 'admin']), async (req, res) => {
   const { timeLogId, newTimestamp, reason } = req.body;
   if (!reason || reason.trim().length < 5) {
@@ -425,7 +402,6 @@ app.post('/api/admin/correct', authenticateJWT, requireRole(['manager', 'admin']
   res.json({ ok: true });
 });
 
-// 7. Exportar CSV mensual para gestoría e Inspección
 app.get('/api/admin/export-csv', authenticateJWT, requireRole(['manager', 'admin']), async (req, res) => {
   const users = await prisma.user.findMany({
     where: { isActive: true },
