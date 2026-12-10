@@ -10,7 +10,7 @@
 
   let currentEmployeeId = null;
 
-  // Inyecta la pestaña "Dashboard RR.HH." solo para Encargado y Administrador
+  // Inyecta la pestaña "Dashboard Ejecutivo" solo para Encargado y Administrador
   function injectDashboardTab() {
     if (role !== 'manager' && role !== 'admin') return;
     const navBar = document.getElementById('navTabsBar');
@@ -158,7 +158,7 @@
 
   window.loadDashboardData = async function () {
     const [dashRes, stateRes] = await Promise.all([api('/api/hr/dashboard'), api('/api/state')]);
-    if (!dashRes.ok) return;
+    if (!dashRes.ok || !stateRes.ok) return;
     const dash = await dashRes.json();
     const state = await stateRes.json();
 
@@ -181,47 +181,60 @@
         <p class="text-2xl font-bold text-amber-700">${dash.kpis.pendingCount}</p>
       </div>
       <div class="bg-rose-50 p-4 rounded-2xl border border-rose-200 text-center col-span-2 md:col-span-1">
-Usa el código con precaución.
-Alertas Doc. (≤30d)
-${dash.kpis.docAlertsCount}
-`;
-// Alertas documentales
-document.getElementById('hrDocAlertsList').innerHTML =
-dash.expiringDocs.length === 0
-? 'Sin documentos caducados ni próximos a vencer en 30 días.'
-: dash.expiringDocs
-.map(
-(d) => `
+        <p class="text-xs text-rose-700 font-semibold">Alertas Doc. (≤30d)</p>
+        <p class="text-2xl font-bold text-rose-700">${dash.kpis.docAlertsCount}</p>
+      </div>
+    `;
 
-\({d.user.fullName} — \){d.title}
-${d.isExpired ? 'CADUCADO el ' + d.expirationDate : 'Caduca el ' + d.expirationDate + ' (en ' + d.daysLeft + ' días)'}
-Ver Ficha
-`
-)
-.join('');
-// Trabajando ahora
-document.getElementById('hrWorkingNowList').innerHTML =
-dash.workingNow.length === 0
-? 'Ningún trabajador en jornada activa ahora mismo.'
-: dash.workingNow
-.map(
-(w) => `
+    // Alertas documentales
+    document.getElementById('hrDocAlertsList').innerHTML =
+      dash.expiringDocs.length === 0
+        ? '<p class="text-slate-500">Sin documentos caducados ni próximos a vencer en 30 días.</p>'
+        : dash.expiringDocs
+            .map(
+              (d) => `
+                <div class="p-2.5 bg-rose-50/70 rounded-xl border border-rose-200 flex justify-between items-center gap-2">
+                  <div>
+                    <p class="font-bold text-slate-800">${d.user.fullName} — ${d.title}</p>
+                    <p class="text-[11px] text-rose-700 font-medium">
+                      ${d.isExpired ? 'CADUCADO el ' + d.expirationDate : 'Caduca el ' + d.expirationDate + ' (en ' + d.daysLeft + ' días)'}
+                    </p>
+                  </div>
+                  <button onclick="loadEmployeeFile('${d.userId}')" class="px-2.5 py-1 bg-slate-900 text-white rounded-lg text-[11px] font-semibold">
+                    Ver Ficha
+                  </button>
+                </div>`
+            )
+            .join('');
 
+    // Trabajando ahora
+    document.getElementById('hrWorkingNowList').innerHTML =
+      dash.workingNow.length === 0
+        ? '<p class="text-slate-500">Ningún trabajador en jornada activa ahora mismo.</p>'
+        : dash.workingNow
+            .map(
+              (w) => `
+                <div class="p-2.5 bg-slate-50 rounded-xl border flex justify-between items-center">
+                  <div>
+                    <p class="font-bold text-slate-800">${w.fullName} <span class="font-normal text-slate-500">(${w.jobTitle || 'Empleado'})</span></p>
+                    <p class="text-[11px] text-slate-600">Centro: <strong>${w.locationName}</strong> ${w.isUnscheduled ? '⚠️ Fuera de turno' : ''}</p>
+                  </div>
+                  <span class="text-[11px] font-semibold text-emerald-700">
+                    Desde ${new Date(w.since).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>`
+            )
+            .join('');
 
-${w.fullName} (${w.jobTitle})
-Centro: \({w.locationName}</strong> \){w.isUnscheduled ? '⚠️ Fuera de turno' : ''}
-Desde ${new Date(w.since).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}
-`
-)
-.join('');
-// Ausentes hoy
-document.getElementById('hrOnLeaveList').innerHTML =
-dash.onLeaveToday.length === 0
-? 'Nadie de vacaciones o baja hoy.'
-: dash.onLeaveToday
-.map((o) => '<div class="p-2 bg-slate-50 rounded-xl border flex justify-between"><span><strong>' + o.fullName + '</strong></span><span>Hasta ' + o.endDate + '</span></div>')
-.join('');
-// Pendientes de fichar
+    // Ausentes hoy
+    document.getElementById('hrOnLeaveList').innerHTML =
+      dash.onLeaveToday.length === 0
+        ? '<p class="text-slate-500">Nadie de vacaciones o baja hoy.</p>'
+        : dash.onLeaveToday
+            .map((o) => '<div class="p-2 bg-slate-50 rounded-xl border flex justify-between"><span><strong>' + o.fullName + '</strong></span><span>Hasta ' + o.endDate + '</span></div>')
+            .join('');
+
+    // Pendientes de fichar
     document.getElementById('hrPendingClockList').innerHTML =
       dash.pendingClockIn.length === 0
         ? '<p class="text-slate-500">Todos los turnos planificados hoy han fichado.</p>'
@@ -236,36 +249,39 @@ dash.onLeaveToday.length === 0
               );
             })
             .join('');
-// Selector de empleados para Ficha Personal
-const sel = document.getElementById('hrEmployeeSelector');
-if (sel && state.employees) {
-const prev = sel.value || currentEmployeeId;
-sel.innerHTML = '-- Selecciona un trabajador para ver su ficha --';
-state.employees.forEach((e) => sel.add(new Option(e.employeeCode - e.fullName, e.id)));
-if (prev) {
-sel.value = prev;
-await loadEmployeeFile(prev);
-}
-}
-};
-window.loadEmployeeFile = async function (empId) {
-if (!empId) {
-document.getElementById('hrEmployeeDetailArea').classList.add('hidden');
-return;
-}
-currentEmployeeId = empId;
-document.getElementById('hrEmployeeSelector').value = empId;
-const res = await api('/api/hr/employees/' + empId);
 
-if (!res.ok) return;
-const emp = await res.json();
-document.getElementById('hrEmployeeDetailArea').classList.remove('hidden');
-document.getElementById('empDni').value = emp.dni || '';
-document.getElementById('empPhone').value = emp.phone || '';
-document.getElementById('empJobTitle').value = emp.jobTitle || '';
-document.getElementById('empContractType').value = emp.contractType || '';
-document.getElementById('empHireDate').value = emp.hireDate || '';
-document.getElementById('empVacBalance').value = emp.vacationDaysBalance ?? 22;
+    // Selector de empleados para Ficha Personal
+    const sel = document.getElementById('hrEmployeeSelector');
+    if (sel && state.employees) {
+      const prev = sel.value || currentEmployeeId;
+      sel.innerHTML = '<option value="">-- Selecciona un trabajador para ver su ficha --</option>';
+      state.employees.forEach((e) => sel.add(new Option(`${e.employeeCode} - ${e.fullName}`, e.id)));
+      if (prev) {
+        sel.value = prev;
+        await loadEmployeeFile(prev);
+      }
+    }
+  };
+
+  window.loadEmployeeFile = async function (empId) {
+    if (!empId) {
+      document.getElementById('hrEmployeeDetailArea').classList.add('hidden');
+      return;
+    }
+    currentEmployeeId = empId;
+    const sel = document.getElementById('hrEmployeeSelector');
+    if (sel) sel.value = empId;
+    const res = await api('/api/hr/employees/' + empId);
+    if (!res.ok) return;
+    const emp = await res.json();
+    document.getElementById('hrEmployeeDetailArea').classList.remove('hidden');
+    document.getElementById('empDni').value = emp.dni || '';
+    document.getElementById('empPhone').value = emp.phone || '';
+    document.getElementById('empJobTitle').value = emp.jobTitle || '';
+    document.getElementById('empContractType').value = emp.contractType || '';
+    document.getElementById('empHireDate').value = emp.hireDate || '';
+    document.getElementById('empVacBalance').value = emp.vacationDaysBalance ?? 22;
+
     const docsList = document.getElementById('empDocumentsList');
     docsList.innerHTML =
       emp.documents.length === 0
