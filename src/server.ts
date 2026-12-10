@@ -391,35 +391,107 @@ data: { serverTimestamp: new Date(newTimestamp), isManualCorrection: true },
 res.json({ ok: true });
 });
 // 7. EXPORTACIÓN CSV PARA GESTORÍA E INSPECCIÓN DE TRABAJO
+app.post('/api/admin/locations', authenticateJWT, requireRole(['admin']), async (req, res) => {
+  const loc = await prisma.location.create({ data: { name: req.body.name, address: req.body.address || '' } });
+  res.json(loc);
+});
+
+app.post('/api/admin/users', authenticateJWT, requireRole(['admin']), async (req, res) => {
+  const { employeeCode, fullName, email, password, role, defaultLocationId, vacationDaysBalance } = req.body;
+  try {
+    const user = await prisma.user.create({
+      data: {
+        employeeCode,
+        fullName,
+        email: email.toLowerCase().trim(),
+        passwordHash: await bcrypt.hash(password, 10),
+        role: role || 'employee',
+        defaultLocationId: defaultLocationId || null,
+        vacationDaysBalance: Number(vacationDaysBalance ?? 22),
+      },
+    });
+    res.status(201).json({ id: user.id, fullName: user.fullName });
+  } catch {
+    res.status(400).json({ error: 'El código de empleado o el correo ya existen.' });
+  }
+});
+
+app.post('/api/admin/shifts', authenticateJWT, requireRole(['manager', 'admin']), async (req, res) => {
+  const { userId, locationId, dateStr, plannedMins } = req.body;
+  const shift = await prisma.shift.create({
+    data: { userId, locationId, dateStr, plannedMins: Number(plannedMins || 480) },
+  });
+  res.json(shift);
+});
+
+app.post('/api/admin/holidays', authenticateJWT, requireRole(['admin']), async (req, res) => {
+  const { holidayDate, name, locationId } = req.body;
+  const holiday = await prisma.holiday.create({
+    data: { holidayDate, name, locationId: locationId || null },
+  });
+  res.json(holiday);
+});
+
+app.post('/api/admin/correct', authenticateJWT, requireRole(['manager', 'admin']), async (req, res) => {
+  const { timeLogId, newTimestamp, reason } = req.body;
+  if (!reason || reason.trim().length < 4) {
+    return res.status(400).json({ error: 'Motivo obligatorio para auditar el cambio.' });
+  }
+
+  const existing = await prisma.timeLog.findUnique({ where: { id: timeLogId } });
+  if (!existing) return res.status(404).json({ error: 'Fichaje no encontrado.' });
+
+  await prisma.$transaction([
+    prisma.timeLogAudit.create({
+      data: {
+        timeLogId,
+        modifiedByEmail: req.user!.email,
+        previousTimestamp: existing.serverTimestamp,
+        newTimestamp: new Date(newTimestamp),
+        reason: reason.trim(),
+      },
+    }),
+    prisma.timeLog.update({
+      where: { id: timeLogId },
+      data: { serverTimestamp: new Date(newTimestamp), isManualCorrection: true },
+    }),
+  ]);
+
+  res.json({ ok: true });
+});
+
 app.get('/api/admin/export-csv', authenticateJWT, requireRole(['manager', 'admin']), async (_req, res) => {
-const logs = await prisma.timeLog.findMany({
-include: { user: true, location: true, audits: true },
-orderBy: { serverTimestamp: 'desc' },
+  const logs = await prisma.timeLog.findMany({
+    include: { user: true, location: true, audits: true },
+    orderBy: { serverTimestamp: 'desc' },
+  });
+
+  const headers = ['Codigo', 'Trabajador', 'Centro', 'Tipo', 'Fecha_Hora_Oficial', 'Fuera_Turno', 'Corregido', 'Historial_Auditoria'];
+  const rows = logs.map((l) => {
+    const tipo = l.eventType === 'clock_in' ? 'ENTRADA' : 'SALIDA';
+    const fecha = DateTime.fromJSDate(l.serverTimestamp).setZone('Europe/Madrid').toFormat('dd/MM/yyyy HH:mm:ss');
+    const auditText = l.audits.map((a) => `${a.modifiedByEmail}: ${a.reason}`).join(' | ');
+    return [
+      l.user.employeeCode,
+      `"${l.user.fullName}"`,
+      `"${l.location.name}"`,
+      tipo,
+      fecha,
+      l.isUnscheduled ? 'SI' : 'NO',
+      l.isManualCorrection ? 'SI' : 'NO',
+      `"${auditText}"`,
+    ].join(';');
+  });
+
+  const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="registro_horario_legal.csv"');
+  res.send(csvContent);
 });
-const headers = ['Codigo', 'Trabajador', 'Centro', 'Tipo', 'Fecha_Hora_Oficial', 'Fuera_Turno', 'Corregido', 'Historial_Auditoria'];
-const rows = logs.map((l) => {
-const tipo = l.eventType === 'clock_in' ? 'ENTRADA' : 'SALIDA';
-const fecha = DateTime.fromJSDate(l.serverTimestamp).setZone('Europe/Madrid').toFormat('dd/MM/yyyy HH:mm:ss');
-const auditText = l.audits.map((a) => ${a.modifiedByEmail}: ${a.reason}).join(' | ');
-return [
-l.user.employeeCode,
-"${l.user.fullName}",
-"${l.location.name}",
-tipo,
-fecha,
-l.isUnscheduled ? 'SI' : 'NO',
-l.isManualCorrection ? 'SI' : 'NO',
-"${auditText}",
-].join(';');
-});
-const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
-res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-res.setHeader('Content-Disposition', 'attachment; filename="registro_horario_legal.csv"');
-res.send(csvContent);
-});
-// 8. MÓDULO RRHH: DASHBOARD EJECUTIVO, FICHA PERSONAL Y DOCUMENTOS (FOTOS / PDF)
+
 app.use('/api/hr', authenticateJWT, hrRouter);
+
 const PORT = Number(process.env.PORT) || 3000;
 initSeed().then(() => {
-app.listen(PORT, () => console.log(Servidor de Control Horario activo en puerto ${PORT}));
+  app.listen(PORT, () => console.log(`Servidor de Control Horario activo en puerto ${PORT}`));
 });
