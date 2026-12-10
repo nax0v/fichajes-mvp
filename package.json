@@ -1,10 +1,9 @@
 {
   "name": "control-horario-produccion",
   "version": "1.1.0",
-  "scripts": {
+   "scripts": {
     "build": "npx prisma generate && npx tsc",
-    "start": "npx prisma db push && node dist/server.js",
-    "dev": "npx tsx watch src/server.ts"
+    "start": "npx prisma db push --accept-data-loss && node dist/server.js"
   },
   "dependencies": {
     "@prisma/client": "^5.20.0",
