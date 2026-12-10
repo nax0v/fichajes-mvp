@@ -21,12 +21,12 @@ model Location {
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
 
-  users          User[]
-  shifts         Shift[]
-  timeLogs       TimeLog[]
-  holidays       Holiday[]
-  dailySummaries DailyWorkSummary[]
+  users    User[]
+  shifts   Shift[]
+  timeLogs TimeLog[]
+  holidays Holiday[]
 }
+
 
 model User {
   id                     String   @id @default(uuid())

@@ -304,27 +304,29 @@ app.post('/api/leaves', authenticateJWT, async (req, res) => {
       userId: req.user!.id,
       type,
       startDate,
-Usa el código con precaución.
-endDate,
-daysCount: Number(daysCount || 1),
-},
+      endDate,
+      daysCount: Number(daysCount || 1),
+    },
+  });
+  res.json(leave);
 });
-res.json(leave);
-});
+
 app.patch('/api/admin/leaves/:id', authenticateJWT, requireRole(['manager', 'admin']), async (req, res) => {
-const { status } = req.body;
-const leave = await prisma.leaveRequest.update({
-where: { id: req.params.id },
-data: { status },
+  const { status } = req.body;
+  const leave = await prisma.leaveRequest.update({
+    where: { id: req.params.id },
+    data: { status },
+  });
+
+  if (status === 'approved' && leave.type === 'vacation') {
+    await prisma.user.update({
+      where: { id: leave.userId },
+      data: { vacationDaysBalance: { decrement: leave.daysCount } },
+    });
+  }
+  res.json(leave);
 });
-if (status === 'approved' && leave.type === 'vacation') {
-await prisma.user.update({
-where: { id: leave.userId },
-data: { vacationDaysBalance: { decrement: leave.daysCount } },
-});
-}
-res.json(leave);
-});
+
 // 5. GESTIÓN DE CENTROS, EMPLEADOS, TURNOS Y FESTIVOS
 app.post('/api/admin/locations', authenticateJWT, requireRole(['admin']), async (req, res) => {
 const loc = await prisma.location.create({ data: { name: req.body.name, address: req.body.address || '' } });
