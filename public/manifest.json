@@ -1,0 +1,10 @@
+{
+  "name": "Control Horario Empresa",
+  "short_name": "Fichaje",
+  "description": "Registro de jornada laboral, turnos móviles y vacaciones",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "orientation": "portrait"
+}

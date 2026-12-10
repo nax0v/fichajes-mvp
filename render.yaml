@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: control-horario-empresa
+    runtime: node
+    region: frankfurt
+    plan: starter
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TZ
+        value: Europe/Madrid
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: INITIAL_ADMIN_EMAIL
+        value: admin@tuempresa.es
+      - key: INITIAL_ADMIN_PASSWORD
+        sync: false

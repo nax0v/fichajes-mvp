@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <link rel="manifest" href="/manifest.json" />
+  <title>Control Horario Laboral</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen">
+
+  <!-- PANTALLA DE INICIO DE SESIÓN -->
+  <div id="loginView" class="min-h-screen flex items-center justify-center p-4">
+    <form onsubmit="handleLogin(event)" class="bg-white p-8 rounded-3xl shadow-lg border border-slate-200 w-full max-w-sm space-y-5">
+      <div>
+        <p class="text-xs font-bold uppercase tracking-wider text-sky-600">Portal Laboral</p>
+        <h1 class="text-2xl font-bold text-slate-900">Iniciar Sesión</h1>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Correo electrónico</label>
+        <input id="loginEmail" type="email" required placeholder="tu.nombre@empresa.es" class="w-full p-3 bg-slate-50 border rounded-xl text-sm" />
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Contraseña</label>
+        <input id="loginPass" type="password" required placeholder="••••••••" class="w-full p-3 bg-slate-50 border rounded-xl text-sm" />
+      </div>
+      <div id="loginErr" class="hidden p-3 bg-red-100 text-red-800 rounded-xl text-xs font-medium"></div>
+      <button type="submit" class="w-full py-3.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-sm">
+        Entrar
+      </button>
+    </form>
+  </div>
+
+  <!-- APLICACIÓN PRINCIPAL -->
+  <div id="mainView" class="hidden max-w-6xl mx-auto p-4 md:p-6 space-y-6">
+    <!-- Cabecera -->
+    <header class="bg-slate-900 text-white p-5 rounded-2xl flex flex-wrap justify-between items-center gap-4 shadow">
+      <div>
+        <span id="roleTag" class="text-[11px] uppercase px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 font-bold"></span>
+        <h2 id="userNameTitle" class="text-lg font-bold mt-1"></h2>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button id="btnCsv" onclick="downloadCSV()" class="hidden px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl">
+          Exportar CSV Nóminas/Inspección
+        </button>
+        <button onclick="logout()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-xl">
+          Cerrar Sesión
+        </button>
+      </div>
+    </header>
+
+    <!-- Navegación por pestañas -->
+    <div class="flex gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
+      <button onclick="switchTab('tabClock')" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold bg-slate-900 text-white" data-target="tabClock">Fichaje y Mis Turnos</button>
+      <button onclick="switchTab('tabLeaves')" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold bg-white text-slate-600" data-target="tabLeaves">Vacaciones</button>
+      <button id="navAdmin" onclick="switchTab('tabAdmin')" class="hidden tab-btn px-4 py-2 rounded-xl text-sm font-semibold bg-white text-slate-600" data-target="tabAdmin">Gestión Plantilla y Turnos</button>
+      <button id="navAudit" onclick="switchTab('tabAudit')" class="hidden tab-btn px-4 py-2 rounded-xl text-sm font-semibold bg-white text-slate-600" data-target="tabAudit">Auditoría y Cómputos</button>
+    </div>
+
+    <!-- PESTAÑA 1: FICHAJE MÓVIL Y TURNOS PROPIOS -->
+    <div id="tabClock" class="tab-panel grid md:grid-cols-2 gap-6">
+      <div class="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 space-y-5">
+        <div class="grid grid-cols-2 gap-3 text-center">
+          <div class="bg-slate-50 p-3 rounded-2xl border">
+            <p class="text-xs text-slate-500">Bolsa de Horas</p>
+            <p id="myHourBank" class="text-lg font-bold text-slate-900">0h 00m</p>
+          </div>
+          <div class="bg-slate-50 p-3 rounded-2xl border">
+            <p class="text-xs text-slate-500">Vacaciones Disp.</p>
+            <p id="myVacations" class="text-lg font-bold text-sky-600">22 días</p>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Centro de Trabajo Actual</label>
+          <select id="clockLocationSelect" class="w-full p-3 bg-slate-50 border rounded-xl font-medium text-sm"></select>
+        </div>
+
+        <div id="clockActionContainer"></div>
+        <div id="clockMsg" class="hidden p-3 rounded-xl text-xs font-medium"></div>
+      </div>
+
+      <div class="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 space-y-3">
+        <h3 class="font-bold text-sm uppercase text-slate-500">Mis Próximos Turnos Asignados</h3>
+        <div id="myShiftsList" class="space-y-2 text-sm"></div>
+      </div>
+    </div>
+
+    <!-- PESTAÑA 2: VACACIONES -->
+    <div id="tabLeaves" class="tab-panel hidden grid md:grid-cols-2 gap-6">
+      <form onsubmit="submitLeave(event)" class="bg-white p-6 rounded-2xl border space-y-4">
+        <h3 class="font-bold text-base">Solicitar Ausencia / Vacaciones</h3>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Tipo</label>
+          <select id="leaveType" class="w-full p-2.5 bg-slate-50 border rounded-xl text-sm">
+            <option value="vacation">Vacaciones</option>
+            <option value="personal">Asuntos propios / Bolsa de horas</option>
+            <option value="sick_leave">Baja médica / Justificante</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Desde</label>
+            <input id="leaveStart" type="date" required class="w-full p-2 bg-slate-50 border rounded-xl text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Hasta</label>
+            <input id="leaveEnd" type="date" required class="w-full p-2 bg-slate-50 border rounded-xl text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Días</label>
+            <input id="leaveDays" type="number" step="0.5" value="1" required class="w-full p-2 bg-slate-50 border rounded-xl text-xs" />
+          </div>
+        </div>
+        <button type="submit" class="w-full py-3 bg-slate-900 text-white font-semibold rounded-xl text-sm">Enviar Solicitud</button>
+      </form>
+
+      <div class="bg-white p-6 rounded-2xl border space-y-3">
+        <h3 class="font-bold text-base">Historial de Solicitudes</h3>
+        <div id="leavesList" class="space-y-2 text-sm"></div>
+      </div>
+    </div>
+
+    <!-- PESTAÑA 3: GESTIÓN DE PLANTILLA, CENTROS, FESTIVOS Y TURNOS (ADMIN/MANAGER) -->
+    <div id="tabAdmin" class="tab-panel hidden space-y-6">
+      <div class="grid md:grid-cols-2 gap-6">
+        <!-- Asignar Turno Móvil -->
+        <form onsubmit="assignShift(event)" class="bg-white p-5 rounded-2xl border space-y-3">
+          <h3 class="font-bold text-sm uppercase text-slate-600">Asignar Turno Móvil</h3>
+          <select id="shiftUserSelect" class="w-full p-2.5 bg-slate-50 border rounded-xl text-sm"></select>
+          <select id="shiftLocSelect" class="w-full p-2.5 bg-slate-50 border rounded-xl text-sm"></select>
+          <div class="grid grid-cols-2 gap-2">
+            <input id="shiftDate" type="date" required class="p-2.5 bg-slate-50 border rounded-xl text-sm" />
+            <input id="shiftMins" type="number" value="480" placeholder="Minutos (480=8h)" required class="p-2.5 bg-slate-50 border rounded-xl text-sm" />
+          </div>
+          <button type="submit" class="w-full py-2.5 bg-sky-600 text-white font-semibold rounded-xl text-sm">Guardar Turno</button>
+        </form>
+
+        <!-- Alta de Empleado (Solo Admin) -->
+        <form id="formNewUser" onsubmit="createUser(event)" class="hidden bg-white p-5 rounded-2xl border space-y-3">
+          <h3 class="font-bold text-sm uppercase text-slate-600">Alta de Nuevo Trabajador</h3>
+          <div class="grid grid-cols-2 gap-2">
+            <input id="newEmpCode" placeholder="Código (ej. EMP-002)" required class="p-2.5 bg-slate-50 border rounded-xl text-sm" />
+            <input id="newEmpName" placeholder="Nombre completo" required class="p-2.5 bg-slate-50 border rounded-xl text-sm" />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <input id="newEmpEmail" type="email" placeholder="Email" required class="p-2.5 bg-slate-50 border rounded-xl text-sm" />
+            <input id="newEmpPass" placeholder="Clave inicial (123456)" value="123456" required class="p-2.5 bg-slate-50 border rounded-xl text-sm" />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <select id="newEmpRole" class="p-2.5 bg-slate-50 border rounded-xl text-sm">
+              <option value="employee">Empleado</option>
+              <option value="manager">Encargado</option>
+              <option value="admin">Administrador</option>
+            </select>
+            <select id="newEmpLoc" class="p-2.5 bg-slate-50 border rounded-xl text-sm"></select>
+          </div>
+          <button type="submit" class="w-full py-2.5 bg-slate-900 text-white font-semibold rounded-xl text-sm">Crear Trabajador</button>
+        </form>
+      </div>
+
+      <!-- Centros y Festivos (Solo Admin) -->
+      <div id="adminExtraBoxes" class="hidden grid md:grid-cols-2 gap-6">
+        <form onsubmit="createLocation(event)" class="bg-white p-5 rounded-2xl border flex gap-2">
+          <input id="newLocName" placeholder="Nuevo centro de trabajo..." required class="flex-1 p-2.5 bg-slate-50 border rounded-xl text-sm" />
+          <button type="submit" class="px-4 py-2.5 bg-slate-900 text-white font-semibold rounded-xl text-sm">Añadir Centro</button>
+        </form>
+
+        <form onsubmit="createHoliday(event)" class="bg-white p-5 rounded-2xl border flex gap-2">
+          <input id="newHolDate" type="date" required class="p-2.5 bg-slate-50 border rounded-xl text-sm" />
+          <input id="newHolName" placeholder="Nombre festivo..." required class="flex-1 p-2.5 bg-slate-50 border rounded-xl text-sm" />
+          <button type="submit" class="px-4 py-2.5 bg-slate-900 text-white font-semibold rounded-xl text-sm">Añadir Festivo</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- PESTAÑA 4: AUDITORÍA Y CÓMPUTOS -->
+    <div id="tabAudit" class="tab-panel hidden grid md:grid-cols-2 gap-6">
+      <div class="bg-white p-5 rounded-2xl border space-y-3">
+        <h3 class="font-bold text-sm uppercase text-slate-600">Cómputo Diario (Nocturnidad, Festivos y Bolsa)</h3>
+        <div id="auditSummaries" class="space-y-2 text-xs"></div>
+      </div>
+      <div class="bg-white p-5 rounded-2xl border space-y-3">
+        <h3 class="font-bold text-sm uppercase text-slate-600">Registro Inmutable de Fichajes</h3>
+        <div id="auditLogs" class="space-y-2 text-xs"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let token = localStorage.getItem('prod_jwt');
+    let role = localStorage.getItem('prod_role');
+
+    function fmtMins(m) {
+      const sign = m < 0 ? '-' : '+';
+      const abs = Math.abs(m);
+      return `${sign}${Math.floor(abs/60)}h ${String(abs%60).padStart(2,'0')}m`;
+    }
+
+    function switchTab(targetId) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      document.getElementById(targetId).classList.remove('hidden');
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        const active = b.dataset.target === targetId;
+        b.className = `tab-btn px-4 py-2 rounded-xl text-sm font-semibold ${active ? 'bg-slate-900 text-white' : 'bg-white text-slate-600'}`;
+      });
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        ...opts,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+          ...(opts.headers || {})
+        }
+      });
+      if (res.status === 401) logout();
+      return res;
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const email = document.getElementById('loginEmail').value;
+      const password = document.getElementById('loginPass').value;
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const err = document.getElementById('loginErr');
+        err.innerText = data.error;
+        err.classList.remove('hidden');
+        return;
+      }
+      token = data.token;
+      role = data.user.role;
+      localStorage.setItem('prod_jwt', token);
+      localStorage.setItem('prod_role', role);
+      boot();
+    }
+
+    function logout() {
+      localStorage.removeItem('prod_jwt');
+      localStorage.removeItem('prod_role');
+      token = null;
+      document.getElementById('mainView').classList.add('hidden');
+      document.getElementById('loginView').classList.remove('hidden');
+    }
+
+    async function boot() {
+      if (!token) return;
+      document.getElementById('loginView').classList.add('hidden');
+      document.getElementById('mainView').classList.remove('hidden');
+
+      const isMgr = role === 'manager' || role === 'admin';
+      const isAdm = role === 'admin';
+      document.getElementById('btnCsv').classList.toggle('hidden', !isMgr);
+      document.getElementById('navAdmin').classList.toggle('hidden', !isMgr);
+      document.getElementById('navAudit').classList.toggle('hidden', !isMgr);
+      document.getElementById('formNewUser').classList.toggle('hidden', !isAdm);
+      document.getElementById('adminExtraBoxes').classList.toggle('hidden', !isAdm);
+
+      await refresh();
+    }
+
+    async function refresh() {
+      const res = await api('/api/state');
+      const data = await res.json();
+
+      document.getElementById('roleTag').innerText = `ROL: ${data.user.role}`;
+      document.getElementById('userNameTitle').innerText = data.user.fullName;
+      document.getElementById('myHourBank').innerText = fmtMins(data.user.hourBankBalanceMinutes);
+      document.getElementById('myVacations').innerText = `${data.user.vacationDaysBalance} días`;
+
+      // Selectores de ubicación
+      ['clockLocationSelect', 'shiftLocSelect', 'newEmpLoc'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const prev = el.value;
+        el.innerHTML = '';
+        data.locations.forEach(l => el.add(new Option(l.name, l.id)));
+        if (prev) el.value = prev;
+        else if (data.user.defaultLocationId) el.value = data.user.defaultLocationId;
+      });
+
+      // Selector de empleados para turnos
+      const empSel = document.getElementById('shiftUserSelect');
+      if (empSel && data.employees.length) {
+        empSel.innerHTML = '';
+        data.employees.forEach(e => empSel.add(new Option(`${e.employeeCode} - ${e.fullName}`, e.id)));
+      }
+
+      // Estado botón fichaje
+      const myLogs = data.logs.filter(l => l.userId === data.user.id);
+      const isClockedIn = myLogs[0]?.eventType === 'clock_in';
+      document.getElementById('clockLocationSelect').disabled = isClockedIn;
+      document.getElementById('clockActionContainer').innerHTML = isClockedIn
+        ? `<button onclick="doClock('clock_out')" class="w-full py-6 bg-rose-600 hover:bg-rose-700 text-white rounded-2xl font-bold text-xl shadow">FICHAR SALIDA</button>`
+        : `<button onclick="doClock('clock_in')" class="w-full py-6 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-bold text-xl shadow">FICHAR ENTRADA</button>`;
+
+      // Turnos propios
+      document.getElementById('myShiftsList').innerHTML = data.myUpcomingShifts.length === 0
+        ? '<p class="text-slate-500 text-xs">No tienes turnos asignados próximamente.</p>'
+        : data.myUpcomingShifts.map(s => `<div class="p-3 bg-slate-50 rounded-xl border flex justify-between"><span><strong>${s.dateStr}</strong> — ${s.location.name}</span><span>${Math.round(s.plannedMins/60)}h</span></div>`).join('');
+
+      // Vacaciones
+      document.getElementById('leavesList').innerHTML = data.leaves.map(lv => `
+        <div class="p-3 bg-slate-50 rounded-xl border flex justify-between items-center">
+          <div>
+            <p class="font-semibold text-xs">${lv.user.fullName} (${lv.type})</p>
+            <p class="text-xs text-slate-500">${lv.startDate} → ${lv.endDate} (${lv.daysCount}d) — <strong>${lv.status}</strong></p>
+          </div>
+          ${(role !== 'employee' && lv.status === 'pending') ? `
+            <div class="flex gap-1">
+              <button onclick="decideLeave('${lv.id}','approved')" class="px-2 py-1 bg-emerald-600 text-white rounded text-xs">OK</button>
+              <button onclick="decideLeave('${lv.id}','rejected')" class="px-2 py-1 bg-rose-600 text-white rounded text-xs">No</button>
+            </div>` : ''}
+        </div>
+      `).join('');
+
+      // Auditoría y resúmenes
+      document.getElementById('auditSummaries').innerHTML = data.summaries.map(s => `
+        <div class="p-2.5 bg-slate-50 rounded-xl border">
+          <strong>${s.user.fullName} (${s.workDate})</strong>: Trabajado ${s.workedMinutes}m | Nocturnas ${s.nightMinutes}m | Festivas ${s.holidayMinutes}m | Bolsa ${fmtMins(s.balanceDeltaMinutes)}
+        </div>
+      `).join('');
+
+      document.getElementById('auditLogs').innerHTML = data.logs.map(l => `
+        <div class="p-2.5 rounded-xl border ${l.isUnscheduled ? 'bg-amber-50 border-amber-300' : 'bg-slate-50'}">
+          <div class="flex justify-between font-semibold">
+            <span>${l.eventType === 'clock_in' ? '🟢 IN' : '🔴 OUT'} ${l.user.fullName} (${l.location.name})</span>
+            <span>${new Date(l.serverTimestamp).toLocaleString('es-ES', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}</span>
+          </div>
+          ${l.isUnscheduled ? '<p class="text-amber-800">⚠️ Fuera de turno/centro asignado</p>' : ''}
+          ${l.audits.map(a => `<p class="text-slate-500">✏️ Auditado por ${a.modifiedByEmail}: "${a.reason}"</p>`).join('')}
+          <button onclick="correctLog('${l.id}')" class="underline text-slate-700 mt-1">Corregir (Auditar)</button>
+        </div>
+      `).join('');
+    }
+
+    async function doClock(action) {
+      const locationId = document.getElementById('clockLocationSelect').value;
+      const res = await api('/api/clock', { method: 'POST', body: JSON.stringify({ locationId, action }) });
+      const data = await res.json();
+      const box = document.getElementById('clockMsg');
+      box.className = `p-3 rounded-xl text-xs font-medium ${res.ok ? 'bg-emerald-100 text-emerald-900' : 'bg-red-100 text-red-900'}`;
+      box.innerText = res.ok ? 'Fichaje registrado correctamente en servidor.' : data.error;
+      box.classList.remove('hidden');
+      refresh();
+    }
+
+    async function submitLeave(e) {
+      e.preventDefault();
+      await api('/api/leaves', {
+        method: 'POST',
+        body: JSON.stringify({
+          type: document.getElementById('leaveType').value,
+          startDate: document.getElementById('leaveStart').value,
+          endDate: document.getElementById('leaveEnd').value,
+          daysCount: document.getElementById('leaveDays').value
+        })
+      });
+      refresh();
+    }
+
+    async function decideLeave(id, status) {
+      await api(`/api/admin/leaves/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      refresh();
+    }
+
+    async function assignShift(e) {
+      e.preventDefault();
+      await api('/api/admin/shifts', {
+        method: 'POST',
+        body: JSON.stringify({
+          userId: document.getElementById('shiftUserSelect').value,
+          locationId: document.getElementById('shiftLocSelect').value,
+          dateStr: document.getElementById('shiftDate').value,
+          plannedMins: document.getElementById('shiftMins').value
+        })
+      });
+      alert('Turno guardado.');
+      refresh();
+    }
+
+    async function createUser(e) {
+      e.preventDefault();
+      const res = await api('/api/admin/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          employeeCode: document.getElementById('newEmpCode').value,
+          fullName: document.getElementById('newEmpName').value,
+          email: document.getElementById('newEmpEmail').value,
+          password: document.getElementById('newEmpPass').value,
+          role: document.getElementById('newEmpRole').value,
+          defaultLocationId: document.getElementById('newEmpLoc').value
+        })
+      });
+      if (!res.ok) return alert((await res.json()).error);
+      alert('Trabajador dado de alta.');
+      e.target.reset();
+      refresh();
+    }
+
+    async function createLocation(e) {
+      e.preventDefault();
+      await api('/api/admin/locations', { method: 'POST', body: JSON.stringify({ name: document.getElementById('newLocName').value }) });
+      e.target.reset();
+      refresh();
+    }
+
+    async function createHoliday(e) {
+      e.preventDefault();
+      await api('/api/admin/holidays', {
+        method: 'POST',
+        body: JSON.stringify({
+          holidayDate: document.getElementById('newHolDate').value,
+          name: document.getElementById('newHolName').value
+        })
+      });
+      e.target.reset();
+      alert('Festivo registrado.');
+    }
+
+    async function correctLog(timeLogId) {
+      const reason = prompt('Motivo obligatorio de corrección para Inspección:');
+      if (!reason) return;
+      const newTimeStr = prompt('Nueva fecha y hora (Formato YYYY-MM-DDTHH:MM, ej. 2026-12-10T08:00):');
+      if (!newTimeStr) return;
+      const res = await api('/api/admin/correct', {
+        method: 'POST',
+        body: JSON.stringify({ timeLogId, newTimestamp: new Date(newTimeStr).toISOString(), reason })
+      });
+      if (!res.ok) alert((await res.json()).error);
+      refresh();
+    }
+
+    function downloadCSV() {
+      window.location.href = `/api/admin/export-csv?token=${encodeURIComponent(token)}`;
+    }
+
+    if (token) boot();
+  </script>
+</body>
+</html>
