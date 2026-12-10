@@ -1,10 +1,22 @@
 let token = localStorage.getItem('prod_jwt');
 let role = localStorage.getItem('prod_role');
+
 const ROLE_LABELS = { employee: 'Empleado', manager: 'Encargado', admin: 'Administrador' };
-const LEAVE_LABELS = { vacation: 'Vacaciones', personal: 'Asuntos propios / Bolsa', sick_leave: 'Baja médica' };
+const LEAVE_LABELS = { vacation: 'Vacaciones', personal: 'Asuntos propios / Bolsa', sick_leave: 'Baja m�dica' };
 const STATUS_LABELS = { pending: 'Pendiente', approved: 'Aprobada', rejected: 'Rechazada' };
-const translateRole = r => ROLE_LABELS[r] || r;
-const fmtMins = m => `${m < 0 ? '-' : '+'$}${Math.floor(Math.abs(m) / 60)}h ${String(Math.abs(m) % 60).padStart(2, '0')}m`;
+
+function translateRole(r) {
+  return ROLE_LABELS[r] || r;
+}
+
+function fmtMins(m) {
+  const sign = m < 0 ? '-' : '+';
+  const abs = Math.abs(m);
+  const h = Math.floor(abs / 60);
+  const mins = String(abs % 60).padStart(2, '0');
+  return sign + h + 'h ' + mins + 'm';
+}
+
 
 function switchTab(targetId) {
   if (role === 'employee' && (targetId === 'tabAdmin' || targetId === 'tabAudit')) return;
@@ -136,7 +148,7 @@ async function refresh() {
   document.getElementById('userNameTitle').innerText = data.user.fullName;
   document.getElementById('myHourBank').innerText = fmtMins(data.user.hourBankBalanceMinutes);
   document.getElementById('myVacations').innerText = `${data.user.vacationDaysBalance} días`;
-  ['clockLocationSelect', 'shiftLocSelect', 'newEmpLoc'].forEach(id &> {
+  ['clockLocationSelect', 'shiftLocSelect', 'newEmpLoc'].forEach(function(id) {
     const el = document.getElementById(id);
     if (!el) return;
     const prev = el.value;
@@ -162,14 +174,29 @@ async function refresh() {
   document.getElementById('myLogsReadOnlyList').innerHTML = myLogs.length === 0
     ? '<p class="text-slate-500">Sin fichajes registrados.</p>'
     : myLogs.map(l => `|div class="p-3 rounded-xl border bg-slate-50 flex justify-between"><span><strong>${l.eventType === 'clock_in' ? '🟢 ENTRADA' : '🔴 SALIDA'}</strong> — ${l.location.name}</span><span>${new Date(l.serverTimestamp).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span></div>`).join('');
-  document.getElementById('leavesList').innerHTML = data.leaves.map(lv => `
-    <div class="p-3 bg-slate-50 rounded-xl border flex justify-between items-center">
-      <div>
-        <p class="font-semibold text-xs">${lv.user.fullName} (${LEAVE_LABELS[lv.type] || lv.type})</p>
-        <p class="text-XLs text-slate-500">${lv.startDate} → ${lv.endDate} (${lv.daysCount}d) — <strong>${STATUS_LABELS[lv.status] || lv.status}</strong></p>
-      </div>
-      $z(re and role !== 'employee' && lv.status === 'pending') ? `<div class="flex gap-1"><button onclick="decideLeave('${lv.id}','approved')" class="px-2 py-1 bg-emerald-600 text-white rounded text-xs">Aprobar</button><button onclick="decideLeave('${lv.id}','rejected')" class="px-2 py-1 bg-rose-600 text-white rounded text-xs">Denegar</button></div>` : ''}
-    </div>`).oin('');
+    document.getElementById('leavesList').innerHTML = data.leaves
+    .map(function (lv) {
+      var labelType = LEAVE_LABELS[lv.type] || lv.type;
+      var labelStatus = STATUS_LABELS[lv.status] || lv.status;
+      var actionBtns =
+        role !== 'employee' && lv.status === 'pending'
+          ? '<div class="flex gap-1">' +
+            '<button onclick="decideLeave(\'' + lv.id + '\',\'approved\')" class="px-2 py-1 bg-emerald-600 text-white rounded text-xs">Aprobar</button>' +
+            '<button onclick="decideLeave(\'' + lv.id + '\',\'rejected\')" class="px-2 py-1 bg-rose-600 text-white rounded text-xs">Denegar</button>' +
+            '</div>'
+          : '';
+      return (
+        '<div class="p-3 bg-slate-50 rounded-xl border flex justify-between items-center">' +
+        '<div>' +
+        '<p class="font-semibold text-xs">' + lv.user.fullName + ' (' + labelType + ')</p>' +
+        '<p class="text-xs text-slate-500">' + lv.startDate + ' ? ' + lv.endDate + ' (' + lv.daysCount + 'd) � <strong>' + labelStatus + '</strong></p>' +
+        '</div>' +
+        actionBtns +
+        '</div>'
+      );
+    })
+    .join('');
+
   if (role === 'manager' || role === 'admin') {
     document.getElementById('�uditSummaries').innerHTML = data.summaries.map(s => `|div class="p-2.5 bg-slate-50 rounded-xl border"><strong>${s.user.fullName} (${s.workDate})</strong>: Trab ${s.workedMinutes}m | Noc ${s.nightMinutes}m | Fest ${s.holidayMinutes}m | Bolsa ${fmtMins(s.balanceDeltaMinutes)}</div>`).join('');
     document.getElementById('auditLogs').innerHTML = data.logs.map(l => `<div class="p-2.5 rounded-xl border ${l.isUnscheduled ? 'bg-amber-50 border-amber-300' : 'bg-slate-50'}"><div class="flex justify-between font-semibold"><span>${l.eventType === 'clock_in' ? '🟢' : '🔴'} ${l.user.fullName} (${l.location.name})</span><span>${new Date(l.serverTimestamp).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span></div>${l.audits.map(a => `<p class="text-slate-500">✏️ ${a.modifiedByEmail}: "${a.reason}"</p>`).join('')}<button onclick="correctLog('${l.id}')" class="underline text-slate-700 mt-1">Corregir (Auditar)</button></div>`).join('');

@@ -219,21 +219,29 @@ document.getElementById('hrOnLeaveList').innerHTML =
 dash.onLeaveToday.length === 0
 ? 'Nadie de vacaciones o baja hoy.'
 : dash.onLeaveToday
-.map((o) => <div class="p-2 bg-slate-50 rounded-xl border flex justify-between"><span><strong>${o.fullName}</strong></span><span>Hasta ${o.endDate}</span></div>)
+.map((o) => '<div class="p-2 bg-slate-50 rounded-xl border flex justify-between"><span><strong>' + o.fullName + '</strong></span><span>Hasta ' + o.endDate + '</span></div>')
 .join('');
 // Pendientes de fichar
-document.getElementById('hrPendingClockList').innerHTML =
-dash.pendingClockIn.length === 0
-? 'Todos los turnos planificados hoy han fichado.'
-: dash.pendingClockIn
-.map((p) => <div class="p-2 bg-slate-50 rounded-xl border flex justify-between"><span><strong>${p.fullName}</strong></span><span>${p.locationName}</span></div>)
-.join('');
+    document.getElementById('hrPendingClockList').innerHTML =
+      dash.pendingClockIn.length === 0
+        ? '<p class="text-slate-500">Todos los turnos planificados hoy han fichado.</p>'
+        : dash.pendingClockIn
+            .map(function (p) {
+              return (
+                '<div class="p-2 bg-slate-50 rounded-xl border flex justify-between"><span><strong>' +
+                p.fullName +
+                '</strong></span><span>' +
+                p.locationName +
+                '</span></div>'
+              );
+            })
+            .join('');
 // Selector de empleados para Ficha Personal
 const sel = document.getElementById('hrEmployeeSelector');
 if (sel && state.employees) {
 const prev = sel.value || currentEmployeeId;
 sel.innerHTML = '-- Selecciona un trabajador para ver su ficha --';
-state.employees.forEach((e) => sel.add(new Option(${e.employeeCode} - ${e.fullName}, e.id)));
+state.employees.forEach((e) => sel.add(new Option(e.employeeCode - e.fullName, e.id)));
 if (prev) {
 sel.value = prev;
 await loadEmployeeFile(prev);
@@ -247,7 +255,8 @@ return;
 }
 currentEmployeeId = empId;
 document.getElementById('hrEmployeeSelector').value = empId;
-const res = await api(/api/hr/employees/${empId});
+const res = await api('/api/hr/employees/' + empId);
+
 if (!res.ok) return;
 const emp = await res.json();
 document.getElementById('hrEmployeeDetailArea').classList.remove('hidden');
@@ -257,111 +266,116 @@ document.getElementById('empJobTitle').value = emp.jobTitle || '';
 document.getElementById('empContractType').value = emp.contractType || '';
 document.getElementById('empHireDate').value = emp.hireDate || '';
 document.getElementById('empVacBalance').value = emp.vacationDaysBalance ?? 22;
-const docsList = document.getElementById('empDocumentsList');
-docsList.innerHTML =
-emp.documents.length === 0
-? 'Este trabajador aún no tiene documentos adjuntos.'
-: emp.documents
-.map(
-(d) => `
+    const docsList = document.getElementById('empDocumentsList');
+    docsList.innerHTML =
+      emp.documents.length === 0
+        ? '<p class="text-slate-500">Este trabajador aún no tiene documentos adjuntos.</p>'
+        : emp.documents
+            .map(function (d) {
+              var catName = CAT_LABELS[d.category] || d.category;
+              var expText = d.expirationDate ? 'Caduca: ' + d.expirationDate : 'Sin caducidad';
+              var fileText = d.fileName ? ' • ' + d.fileName : '';
+              var viewBtn = d.fileName
+                ? '<a href="/api/hr/documents/' + d.id + '/file?token=' + encodeURIComponent(token) + '" target="_blank" class="px-2.5 py-1 bg-sky-600 text-white rounded-lg font-semibold">Ver / Descargar</a>'
+                : '';
+              return (
+                '<div class="p-2.5 bg-white rounded-xl border flex justify-between items-center gap-2">' +
+                '<div>' +
+                '<p class="font-bold text-slate-800">' + d.title + ' <span class="font-normal text-slate-500">(' + catName + ')</span></p>' +
+                '<p class="text-[11px] text-slate-500">' + expText + fileText + '</p>' +
+                '</div>' +
+                '<div class="flex gap-1.5">' +
+                viewBtn +
+                '<button onclick="deleteEmployeeDoc(\'' + d.id + '\')" class="px-2 py-1 bg-rose-100 text-rose-700 rounded-lg font-semibold">Borrar</button>' +
+                '</div>' +
+                '</div>'
+              );
+            })
+            .join('');
+  };
 
-\({d.title} <span class="font-normal text-slate-500">(\){CAT_LABELS[d.category] || d.category})
-\(d.expirationDate?^{\prime }Caduca:^{\prime }+d.expirationDate:^{\prime }Sincaducidad^{\prime }\){d.fileName ? '• ' + d.fileName : ''}
-${d.fileName ? <a href="/api/hr/documents/${d.id}/file?token=${encodeURIComponent(token)}" target="_blank" class="px-2.5 py-1 bg-sky-600 text-white rounded-lg font-semibold">Ver / Descargar</a> : ''}
-Borrar
+  window.saveEmployeeFile = async function (e) {
+    e.preventDefault();
+    if (!currentEmployeeId) return;
+    const res = await api('/api/hr/employees/' + currentEmployeeId, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        dni: document.getElementById('empDni').value,
+        phone: document.getElementById('empPhone').value,
+        jobTitle: document.getElementById('empJobTitle').value,
+        contractType: document.getElementById('empContractType').value,
+        hireDate: document.getElementById('empHireDate').value,
+        vacationDaysBalance: document.getElementById('empVacBalance').value,
+      }),
+    });
+    if (res.ok) alert('Ficha personal actualizada correctamente.');
+  };
 
-`
-)
-.join('');
-};
-window.saveEmployeeFile = async function (e) {
-e.preventDefault();
-if (!currentEmployeeId) return;
-const res = await api(/api/hr/employees/${currentEmployeeId}, {
-method: 'PATCH',
-body: JSON.stringify({
-dni: document.getElementById('empDni').value,
-phone: document.getElementById('empPhone').value,
-jobTitle: document.getElementById('empJobTitle').value,
-contractType: document.getElementById('empContractType').value,
-hireDate: document.getElementById('empHireDate').value,
-vacationDaysBalance: document.getElementById('empVacBalance').value
-})
-});
-if (res.ok) alert('Ficha personal actualizada correctamente.');
-};
-window.uploadEmployeeDoc = async function (e) {
-e.preventDefault();
-if (!currentEmployeeId) return;
-const fileInput = document.getElementById('docFileInput');
-const file = fileInput.files[0];
-if (!file) return;
-if (file.size > 5 * 1024 * 1024) {
-return alert('El archivo supera el límite máximo permitido de 5 MB.');
-}
-const btn = document.getElementById('btnUploadDoc');
-btn.disabled = true;
-btn.innerText = 'Subiendo archivo...';
-const reader = new FileReader();
-reader.onload = async function () {
-try {
-const res = await api(/api/hr/employees/${currentEmployeeId}/documents, {
-method: 'POST',
-body: JSON.stringify({
-title: document.getElementById('docTitle').value,
-category: document.getElementById('docCategory').value,
-expirationDate: document.getElementById('docExpDate').value,
-fileName: file.name,
-mimeType: file.type,
-fileBase64: reader.result
-})
-});
-if (!res.ok) {
-const err = await res.json();
-alert(err.error || 'Error al subir el documento');
-} else {
-e.target.reset();
-await loadEmployeeFile(currentEmployeeId);
-await loadDashboardData();
-}
-} finally {
-btn.disabled = false;
-btn.innerText = 'Adjuntar Documento';
-}
-};
-reader.readAsDataURL(file);
-};
-window.deleteEmployeeDoc = async function (docId) {
-if (!confirm('¿Eliminar este documento de la ficha del empleado?')) return;
-await api(/api/hr/documents/${docId}, { method: 'DELETE' });
-await loadEmployeeFile(currentEmployeeId);
-await loadDashboardData();
-};
-// Enganchar la inyección tras el arranque de la aplicación principal
-const originalBoot = window.boot;
-window.boot = async function () {
-await originalBoot();
-injectDashboardTab();
-if (role === 'manager' || role === 'admin') {
-openDashboardTab();
-}
-};
-// Si ya había sesión iniciada antes de cargar este script
-if (token && (role === 'manager' || role === 'admin')) {
-setTimeout(() => {
-injectDashboardTab();
-openDashboardTab();
-}, 300);
-}
+  window.uploadEmployeeDoc = async function (e) {
+    e.preventDefault();
+    if (!currentEmployeeId) return;
+    const fileInput = document.getElementById('docFileInput');
+    const file = fileInput.files[0];
+    if (!file) return;
+
+    if (file.size > 5 * 1024 * 1024) {
+      return alert('El archivo supera el límite máximo permitido de 5 MB.');
+    }
+
+    const btn = document.getElementById('btnUploadDoc');
+    btn.disabled = true;
+    btn.innerText = 'Subiendo archivo...';
+
+    const reader = new FileReader();
+    reader.onload = async function () {
+      try {
+        const res = await api('/api/hr/employees/' + currentEmployeeId + '/documents', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: document.getElementById('docTitle').value,
+            category: document.getElementById('docCategory').value,
+            expirationDate: document.getElementById('docExpDate').value,
+            fileName: file.name,
+            mimeType: file.type,
+            fileBase64: reader.result,
+          }),
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          alert(err.error || 'Error al subir el documento');
+        } else {
+          e.target.reset();
+          await loadEmployeeFile(currentEmployeeId);
+          await loadDashboardData();
+        }
+      } finally {
+        btn.disabled = false;
+        btn.innerText = 'Adjuntar Documento';
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  window.deleteEmployeeDoc = async function (docId) {
+    if (!confirm('¿Eliminar este documento de la ficha del empleado?')) return;
+    await api('/api/hr/documents/' + docId, { method: 'DELETE' });
+    await loadEmployeeFile(currentEmployeeId);
+    await loadDashboardData();
+  };
+
+  const originalBoot = window.boot;
+  window.boot = async function () {
+    await originalBoot();
+    injectDashboardTab();
+    if (role === 'manager' || role === 'admin') {
+      openDashboardTab();
+    }
+  };
+
+  if (token && (role === 'manager' || role === 'admin')) {
+    setTimeout(function () {
+      injectDashboardTab();
+      openDashboardTab();
+    }, 300);
+  }
 })();
-
----
-
-### 2. Enlaza `dashboard.js` en tu `public/index.html`
-Abre **`public/index.html`**, baja hasta las últimas 3 líneas del archivo y añade `<script src="/dashboard.js"></script>` justo debajo de `<script src="/app.js"></script>`:
-
-```html
-  <script src="/app.js"></script>
-  <script src="/dashboard.js"></script>
-</body>
-</html>
