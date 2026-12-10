@@ -8,69 +8,88 @@ datasource db {
 }
 
 model CompanySettings {
-  id              Int    @id @default(1)
-  nightShiftStart Int    @default(22)
-  nightShiftEnd   Int    @default(6)
+  id                Int    @id @default(1)
+  nightShiftStart   String @default("22:00:00")
+  nightShiftEnd     String @default("06:00:00")
+  standardDailyMins Int    @default(480)
 }
 
 model Location {
-  id       String    @id @default(uuid())
-  name     String    @unique
-  isActive Boolean   @default(true)
-  users    User[]
-  shifts   Shift[]
-  timeLogs TimeLog[]
+  id        String   @id @default(uuid())
+  name      String   @unique
+  address   String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  users          User[]
+  shifts         Shift[]
+  timeLogs       TimeLog[]
+  holidays       Holiday[]
+  dailySummaries DailyWorkSummary[]
 }
 
 model User {
-  id                     String             @id @default(uuid())
-  employeeCode           String             @unique
+  id                     String   @id @default(uuid())
+  employeeCode           String   @unique
   fullName               String
-  email                  String             @unique
+  email                  String   @unique
   passwordHash           String
-  role                   String             @default("employee")
+  role                   String   @default("employee") // 'employee' | 'manager' | 'admin'
   defaultLocationId      String?
-  vacationDaysBalance    Float              @default(22.0)
-  hourBankBalanceMinutes Int                @default(0)
-  isActive               Boolean            @default(true)
-  createdAt              DateTime           @default(now())
+  vacationDaysBalance    Float    @default(22.0)
+  hourBankBalanceMinutes Int      @default(0)
+  isActive               Boolean  @default(true)
+  dni                    String?
+  phone                  String?
+  jobTitle               String?
+  contractType           String?  // ej. Indefinido, Temporal, Fijo Discontinuo
+  hireDate               String?  // YYYY-MM-DD
+  createdAt              DateTime @default(now())
 
   defaultLocation Location?          @relation(fields: [defaultLocationId], references: [id])
   shifts          Shift[]
   timeLogs        TimeLog[]
   summaries       DailyWorkSummary[]
   leaves          LeaveRequest[]
+  documents       EmployeeDocument[]
 }
 
 model Holiday {
   id          String   @id @default(uuid())
-  holidayDate String   @unique
+  holidayDate String   // YYYY-MM-DD
   name        String
+  locationId  String?
+  createdAt   DateTime @default(now())
+
+  location Location? @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@unique([holidayDate, locationId])
 }
 
 model Shift {
   id          String   @id @default(uuid())
   userId      String
   locationId  String
-  dateStr     String
-  plannedMins Int
-  user        User     @relation(fields: [userId], references: [id])
-  location    Location @relation(fields: [locationId], references: [id])
+  dateStr     String   // YYYY-MM-DD
+  plannedMins Int      @default(480)
+  createdAt   DateTime @default(now())
 
-  @@unique([userId, dateStr])
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
 }
 
 model TimeLog {
   id                 String         @id @default(uuid())
   userId             String
   locationId         String
-  eventType          String
+  eventType          String         // 'clock_in' | 'clock_out'
   serverTimestamp    DateTime       @default(now())
   isUnscheduled      Boolean        @default(false)
   isManualCorrection Boolean        @default(false)
-  user               User           @relation(fields: [userId], references: [id])
-  location           Location       @relation(fields: [locationId], references: [id])
-  audits             TimeLogAudit[]
+
+  user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  location Location       @relation(fields: [locationId], references: [id])
+  audits   TimeLogAudit[]
 }
 
 model TimeLogAudit {
@@ -81,30 +100,49 @@ model TimeLogAudit {
   newTimestamp      DateTime
   reason            String
   modifiedAt        DateTime @default(now())
-  timeLog           TimeLog  @relation(fields: [timeLogId], references: [id])
+
+  timeLog TimeLog @relation(fields: [timeLogId], references: [id], onDelete: Cascade)
 }
 
 model DailyWorkSummary {
   id                  String @id @default(uuid())
   userId              String
-  workDate            String
-  plannedMinutes      Int
-  workedMinutes       Int
-  nightMinutes        Int
-  holidayMinutes      Int
-  balanceDeltaMinutes Int
-  user                User   @relation(fields: [userId], references: [id])
+  workDate            String // YYYY-MM-DD
+  plannedMinutes      Int    @default(0)
+  workedMinutes       Int    @default(0)
+  nightMinutes        Int    @default(0)
+  holidayMinutes      Int    @default(0)
+  balanceDeltaMinutes Int    @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, workDate])
 }
 
 model LeaveRequest {
-  id        String @id @default(uuid())
+  id        String   @id @default(uuid())
   userId    String
-  type      String
-  startDate String
-  endDate   String
-  daysCount Float  @default(1.0)
-  status    String @default("pending")
-  user      User   @relation(fields: [userId], references: [id])
+  type      String   // 'vacation' | 'personal' | 'sick_leave'
+  startDate String   // YYYY-MM-DD
+  endDate   String   // YYYY-MM-DD
+  daysCount Float    @default(1.0)
+  status    String   @default("pending") // 'pending' | 'approved' | 'rejected'
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model EmployeeDocument {
+  id             String   @id @default(uuid())
+  userId         String
+  title          String   // ej. Reconocimiento Médico, Carnet Carretillero, Contrato
+  category       String   // 'contract' | 'medical' | 'prl' | 'id_card' | 'other'
+  expirationDate String?  // YYYY-MM-DD (Activa alerta automática a <= 30 días)
+  notes          String?
+  fileName       String?  // ej. reconocimiento_carlos.pdf
+  mimeType       String?  // ej. application/pdf, image/jpeg, image/png
+  fileData       Bytes?   // Contenido binario del PDF o foto guardado en PostgreSQL
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

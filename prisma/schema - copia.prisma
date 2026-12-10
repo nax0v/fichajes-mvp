@@ -1,0 +1,110 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model CompanySettings {
+  id              Int    @id @default(1)
+  nightShiftStart Int    @default(22)
+  nightShiftEnd   Int    @default(6)
+}
+
+model Location {
+  id       String    @id @default(uuid())
+  name     String    @unique
+  isActive Boolean   @default(true)
+  users    User[]
+  shifts   Shift[]
+  timeLogs TimeLog[]
+}
+
+model User {
+  id                     String             @id @default(uuid())
+  employeeCode           String             @unique
+  fullName               String
+  email                  String             @unique
+  passwordHash           String
+  role                   String             @default("employee")
+  defaultLocationId      String?
+  vacationDaysBalance    Float              @default(22.0)
+  hourBankBalanceMinutes Int                @default(0)
+  isActive               Boolean            @default(true)
+  createdAt              DateTime           @default(now())
+
+  defaultLocation Location?          @relation(fields: [defaultLocationId], references: [id])
+  shifts          Shift[]
+  timeLogs        TimeLog[]
+  summaries       DailyWorkSummary[]
+  leaves          LeaveRequest[]
+}
+
+model Holiday {
+  id          String   @id @default(uuid())
+  holidayDate String   @unique
+  name        String
+}
+
+model Shift {
+  id          String   @id @default(uuid())
+  userId      String
+  locationId  String
+  dateStr     String
+  plannedMins Int
+  user        User     @relation(fields: [userId], references: [id])
+  location    Location @relation(fields: [locationId], references: [id])
+
+  @@unique([userId, dateStr])
+}
+
+model TimeLog {
+  id                 String         @id @default(uuid())
+  userId             String
+  locationId         String
+  eventType          String
+  serverTimestamp    DateTime       @default(now())
+  isUnscheduled      Boolean        @default(false)
+  isManualCorrection Boolean        @default(false)
+  user               User           @relation(fields: [userId], references: [id])
+  location           Location       @relation(fields: [locationId], references: [id])
+  audits             TimeLogAudit[]
+}
+
+model TimeLogAudit {
+  id                String   @id @default(uuid())
+  timeLogId         String
+  modifiedByEmail   String
+  previousTimestamp DateTime
+  newTimestamp      DateTime
+  reason            String
+  modifiedAt        DateTime @default(now())
+  timeLog           TimeLog  @relation(fields: [timeLogId], references: [id])
+}
+
+model DailyWorkSummary {
+  id                  String @id @default(uuid())
+  userId              String
+  workDate            String
+  plannedMinutes      Int
+  workedMinutes       Int
+  nightMinutes        Int
+  holidayMinutes      Int
+  balanceDeltaMinutes Int
+  user                User   @relation(fields: [userId], references: [id])
+
+  @@unique([userId, workDate])
+}
+
+model LeaveRequest {
+  id        String @id @default(uuid())
+  userId    String
+  type      String
+  startDate String
+  endDate   String
+  daysCount Float  @default(1.0)
+  status    String @default("pending")
+  user      User   @relation(fields: [userId], references: [id])
+}
