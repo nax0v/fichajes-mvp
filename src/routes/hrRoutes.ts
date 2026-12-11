@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { DateTime } from 'luxon';
+import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 const hrRouter = Router();
@@ -13,6 +14,15 @@ function requireManagerOrAdmin(req: Request, res: Response, next: NextFunction) 
   const role = (req as any).user?.role;
   if (role !== 'manager' && role !== 'admin') {
     return res.status(403).json({ error: 'Acceso denegado: solo Encargados o Administradores.' });
+  }
+  next();
+}
+
+// Middleware interno: solo Administrador
+function requireAdmin(req: Request, res: Response, next: NextFunction) {
+  const role = (req as any).user?.role;
+  if (role !== 'admin') {
+    return res.status(403).json({ error: 'Acceso denegado: solo Administradores.' });
   }
   next();
 }
@@ -173,25 +183,85 @@ hrRouter.get('/employees/:id', requireManagerOrAdmin, async (req: Request, res: 
   }
 });
 
-// 3. ACTUALIZAR DATOS PERSONALES Y DE CONTRATO DE UN EMPLEADO
+// 3. ACTUALIZAR DATOS PERSONALES, CONTRATO Y CUENTA DE UN EMPLEADO
 hrRouter.patch('/employees/:id', requireManagerOrAdmin, async (req: Request, res: Response) => {
   try {
-    const { dni, phone, jobTitle, contractType, hireDate, vacationDaysBalance, defaultLocationId } = req.body;
+    const {
+      employeeCode,
+      fullName,
+      email,
+      role,
+      password,
+      dni,
+      phone,
+      jobTitle,
+      contractType,
+      hireDate,
+      vacationDaysBalance,
+      hourBankBalanceMinutes,
+      defaultLocationId,
+    } = req.body;
+
+    const data: any = {};
+
+    if (employeeCode !== undefined) data.employeeCode = String(employeeCode).trim();
+    if (fullName !== undefined) data.fullName = String(fullName).trim();
+    if (email !== undefined) data.email = String(email).trim().toLowerCase();
+    if (role !== undefined && (req as any).user?.role === 'admin') data.role = role;
+    if (password && String(password).trim().length >= 6) {
+      data.passwordHash = await bcrypt.hash(String(password).trim(), 10);
+    }
+
+    if (dni !== undefined) data.dni = dni || null;
+    if (phone !== undefined) data.phone = phone || null;
+    if (jobTitle !== undefined) data.jobTitle = jobTitle || null;
+    if (contractType !== undefined) data.contractType = contractType || null;
+    if (hireDate !== undefined) data.hireDate = hireDate || null;
+    if (vacationDaysBalance !== undefined) data.vacationDaysBalance = Number(vacationDaysBalance);
+    if (hourBankBalanceMinutes !== undefined) data.hourBankBalanceMinutes = Number(hourBankBalanceMinutes);
+    if (defaultLocationId !== undefined) data.defaultLocationId = defaultLocationId || null;
+
     const updated = await prisma.user.update({
       where: { id: req.params.id },
-      data: {
-        dni: dni || null,
-        phone: phone || null,
-        jobTitle: jobTitle || null,
-        contractType: contractType || null,
-        hireDate: hireDate || null,
-        ...(vacationDaysBalance !== undefined ? { vacationDaysBalance: Number(vacationDaysBalance) } : {}),
-        ...(defaultLocationId !== undefined ? { defaultLocationId: defaultLocationId || null } : {}),
-      },
+      data,
     });
+
     res.json({ ok: true, id: updated.id });
   } catch (err: any) {
+    if (err.code === 'P2002') {
+      return res.status(400).json({ error: 'El código de empleado o el correo ya están en uso.' });
+    }
     res.status(500).json({ error: 'No se pudo actualizar la ficha', details: err.message });
+  }
+});
+
+// 3B. ELIMINAR EMPLEADO (SOLO ADMINISTRADOR)
+hrRouter.delete('/employees/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const authUser = (req as any).user;
+    const targetId = req.params.id;
+
+    if (authUser?.id === targetId) {
+      return res.status(400).json({ error: 'No puedes eliminar tu propio usuario administrador.' });
+    }
+
+    const existing = await prisma.user.findUnique({ where: { id: targetId } });
+    if (!existing) {
+      return res.status(404).json({ error: 'Empleado no encontrado.' });
+    }
+
+    await prisma.$transaction([
+      prisma.employeeDocument.deleteMany({ where: { userId: targetId } }),
+      prisma.shift.deleteMany({ where: { userId: targetId } }),
+      prisma.leaveRequest.deleteMany({ where: { userId: targetId } }),
+      prisma.dailyWorkSummary.deleteMany({ where: { userId: targetId } }),
+      prisma.timeLog.deleteMany({ where: { userId: targetId } }),
+      prisma.user.delete({ where: { id: targetId } }),
+    ]);
+
+    res.json({ ok: true });
+  } catch (err: any) {
+    res.status(500).json({ error: 'No se pudo eliminar el empleado.', details: err.message });
   }
 });
 
